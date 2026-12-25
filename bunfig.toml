@@ -1,0 +1,3 @@
+[install]
+# Give newly published versions three days before resolving them.
+minimumReleaseAge = 259200

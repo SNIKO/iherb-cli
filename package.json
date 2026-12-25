@@ -1,0 +1,58 @@
+{
+  "name": "iherb-cli",
+  "version": "0.1.0",
+  "description": "Unofficial CLI for iHerb Australia product search and offline supplement label lookup",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SNIKO/iherb-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SNIKO/iherb-cli/issues"
+  },
+  "keywords": [
+    "cli",
+    "iherb",
+    "australia",
+    "supplements",
+    "dsld"
+  ],
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "bin": {
+    "iherb": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "bun --bun tsc",
+    "check": "biome ci --diagnostic-level=warn --error-on-warnings .",
+    "format": "biome check --write --diagnostic-level=warn .",
+    "prepack": "bun run build",
+    "start": "bun src/cli.ts",
+    "test": "bun run build && bun test --timeout 30000",
+    "test:node": "bun run build && node --test test/*.test.js",
+    "test:live": "bun run build && bun test/live.js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@changesets/cli": "3.2.0",
+    "@types/node": "^24.19.5",
+    "@types/yauzl": "^3.4.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "parse5": "^8.1.1",
+    "unpdf": "^3.1.0",
+    "yauzl": "^3.4.0"
+  }
+}
