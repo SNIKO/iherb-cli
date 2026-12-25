@@ -18,7 +18,7 @@ npm install --global iherb-cli
 iherb --help
 ```
 
-## Install the AI agent skill
+## Install the skill
 
 Install the CLI first so your agent can run `iherb`. From the project where you use your agent, install the [iherb skill](skills/iherb/SKILL.md) and choose your agent when prompted:
 
