@@ -1,6 +1,6 @@
 {
   "name": "iherb-cli",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Unofficial CLI for iHerb Australia product search and offline supplement label lookup",
   "license": "MIT",
   "repository": {
