@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { parseArgs } from 'node:util'
+import { Command, InvalidArgumentError, Option } from 'commander'
 import { Cache } from './cache.ts'
 import { catalog, label, type Product, type Sort, sorts } from './catalog.ts'
 import { openLabels, status, sync } from './database.ts'
@@ -7,100 +7,44 @@ import { usLabel } from './dsld.ts'
 import { lookup, match } from './match.ts'
 import { artg, manufacturer } from './sources.ts'
 
-const help = `iherb • Australian catalog (AUD)
-  iherb search "magnesium glycinate" "vitamin c" [--limit 8] [--page 1] [--sort relevance]
-  iherb details ID [ID ...]
-  iherb compare ID ID [ID ...]
-  iherb ingredients ID [ID ...]
-  iherb ingredients "ingredient name" [--limit 8]
-  iherb ingredients UPC
-  iherb database sync [--file NIH.zip]
-  iherb database status
-  iherb artg AUST_NUMBER
-  iherb manufacturer ID
-  iherb label ID [ID ...] [--dsld]
-  iherb status
+type CatalogCommand =
+  | 'search'
+  | 'details'
+  | 'compare'
+  | 'ingredients'
+  | 'label'
+  | 'manufacturer'
+  | 'artg'
+  | 'status'
 
-Quote each multi-word search. Sort by ${Object.keys(sorts).join(', ')}.
---limit 1–24 per search. --offline uses saved data, including expired entries.
---json prints a JSON array. Status is local only. Labels request a separate product page.
---dsld searches NIH US supplement labels. Australian formulations may differ.`
+interface CatalogOptions {
+  limit?: number
+  page?: number
+  sort?: Sort
+  dsld?: boolean
+}
 
-async function main() {
-  const {
-    values,
-    positionals: [command, ...args],
-  } = parseArgs({
-    allowPositionals: true,
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      json: { type: 'boolean' },
-      offline: { type: 'boolean' },
-      dsld: { type: 'boolean' },
-      file: { type: 'string' },
-      sort: { type: 'string' },
-      limit: { type: 'string', short: 'l' },
-      page: { type: 'string' },
-    },
-  })
-  if (values.help || !command) return console.log(help)
-  if (values.dsld && command !== 'label')
-    throw new Error('--dsld requires label')
-  const limit = Number(values.limit ?? 8)
-  const page = Number(values.page ?? 1)
-  const sort = values.sort ?? 'relevance'
-  const offline = !!values.offline
-  if (
-    ![
-      'search',
-      'details',
-      'label',
-      'status',
-      'database',
-      'ingredients',
-      'compare',
-      'manufacturer',
-      'artg',
-    ].includes(command)
-  )
-    throw new Error(help)
-  if (
-    command !== 'search' &&
-    ((values.limit != null && command !== 'ingredients') ||
-      values.page != null ||
-      values.sort != null)
-  )
-    throw new Error('Only search supports --limit, --page and --sort')
-  if (
-    !Number.isInteger(limit) ||
-    limit < 1 ||
-    limit > 24 ||
-    !Number.isSafeInteger(page) ||
-    page < 1 ||
-    !Object.hasOwn(sorts, sort)
-  )
-    throw new Error(help)
+interface GlobalOptions {
+  json?: boolean
+  offline?: boolean
+}
+
+const defaultLimit = 8
+const defaultPage = 1
+const defaultSort: Sort = 'relevance'
+
+async function runCatalog(
+  command: CatalogCommand,
+  args: string[],
+  {
+    limit = defaultLimit,
+    page = defaultPage,
+    sort = defaultSort,
+    dsld,
+  }: CatalogOptions = {},
+) {
+  const { json, offline = false } = program.opts<GlobalOptions>()
   const terms = [...new Set(args.map((arg) => arg.trim().replace(/\s+/g, ' ')))]
-  if (
-    values.file !== undefined &&
-    (command !== 'database' || terms[0] !== 'sync' || !values.file)
-  )
-    throw new Error('--file requires database sync and a path')
-  if (command === 'database') {
-    if (terms.length !== 1 || !['sync', 'status'].includes(terms[0]))
-      throw new Error(help)
-    if (offline && terms[0] === 'sync' && !values.file)
-      throw new Error('Offline sync requires --file')
-    const result = terms[0] === 'sync' ? await sync(values.file) : status()
-    console.log(
-      values.json
-        ? JSON.stringify([result], null, 2)
-        : Object.entries(result)
-            .map(([k, v]) => k + '  ' + v)
-            .join('\n'),
-    )
-    return
-  }
   if (command === 'compare' && terms.length < 2)
     throw new Error('Compare requires two distinct product IDs')
   if (
@@ -112,7 +56,7 @@ async function main() {
     const db = openLabels()
     try {
       const hits = lookup(db, terms[0], limit)
-      if (values.json) console.log(JSON.stringify(hits, null, 2))
+      if (json) console.log(JSON.stringify(hits, null, 2))
       else if (!hits.length) console.log('No current NIH labels found')
       else
         for (const h of hits) {
@@ -127,7 +71,6 @@ async function main() {
     }
     return
   }
-  if (command === 'status' ? args.length : !args.length) throw new Error(help)
   for (const term of terms) {
     if (
       command === 'search'
@@ -148,7 +91,7 @@ async function main() {
           Math.max(Date.now(), next, Date.parse(pausedUntil ?? '') || 0),
         ).toISOString(),
       })
-      if (!values.json)
+      if (!json)
         console.log(
           pausedUntil ? 'Paused until ' + pausedUntil : 'No active cooldown',
         )
@@ -157,7 +100,7 @@ async function main() {
       if (command === 'artg') {
         const entry = await artg(term, offline)
         output.push(entry)
-        if (!values.json)
+        if (!json)
           console.log(
             entry.title,
             entry.sourceUrl,
@@ -177,13 +120,11 @@ async function main() {
             )
       if (command === 'label') {
         const local =
-          values.dsld && saved?.products[0]
-            ? match(db, saved.products[0])
-            : null
+          dsld && saved?.products[0] ? match(db, saved.products[0]) : null
         const { facts, ...sections } =
-          local ?? (await (values.dsld ? usLabel : label)(cache, term, offline))
+          local ?? (await (dsld ? usLabel : label)(cache, term, offline))
         output.push({ id: term, ...sections, facts })
-        if (!values.json) {
+        if (!json) {
           console.log('#' + term)
           for (const [name, value] of Object.entries(sections))
             console.log(name, value)
@@ -195,8 +136,7 @@ async function main() {
       const result =
         (command === 'ingredients' || command === 'manufacturer'
           ? saved
-          : null) ??
-        (await catalog(cache, term, sort as Sort, page, offline, detail))
+          : null) ?? (await catalog(cache, term, sort, page, offline, detail))
       if (detail && !result.products.length) {
         console.error('Product not found', term)
         process.exitCode = 1
@@ -234,7 +174,7 @@ async function main() {
             : { ...p, label: info },
         )
         if (!info && command === 'ingredients') process.exitCode = 1
-        if (!values.json) {
+        if (!json) {
           console.log('\n' + p.id, p.title)
           if (command !== 'ingredients')
             console.log(
@@ -292,7 +232,7 @@ async function main() {
         total: result.total,
         products: listings,
       })
-      if (values.json) continue
+      if (json) continue
       console.log(`\n${term} · ${result.total} results · page ${page}`)
       for (const p of listings) {
         console.log(`${p.id}  ${p.title}`)
@@ -314,10 +254,162 @@ async function main() {
   } finally {
     db?.close()
     cache.db.close()
-    if (values.json) console.log(JSON.stringify(output, null, 2))
+    if (json) console.log(JSON.stringify(output, null, 2))
   }
 }
-main().catch((error) => {
-  console.error(error.message, error.cause?.message ?? '')
-  process.exitCode = 1
-})
+
+function parseLimit(value: string) {
+  const limit = Number(value)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 24)
+    throw new InvalidArgumentError('Expected an integer from 1 to 24.')
+  return limit
+}
+
+function parsePage(value: string) {
+  const page = Number(value)
+  if (!Number.isSafeInteger(page) || page < 1)
+    throw new InvalidArgumentError('Expected a positive safe integer.')
+  return page
+}
+
+function printDatabaseResult(result: Record<string, unknown>) {
+  console.log(
+    program.opts<GlobalOptions>().json
+      ? JSON.stringify([result], null, 2)
+      : Object.entries(result)
+          .map(([key, value]) => `${key}  ${value}`)
+          .join('\n'),
+  )
+}
+
+const program = new Command()
+  .name('iherb')
+  .description('Search iHerb Australia (AUD) and look up supplement labels.')
+  .option('--json', 'Write a JSON array to stdout')
+  .option('--offline', 'Use local data and allow expired cache entries')
+  .configureHelp({ showGlobalOptions: true })
+  .showHelpAfterError('(Run with --help for usage.)')
+
+program
+  .command('search')
+  .description('Search the Australian catalog once per phrase')
+  .argument('<phrase...>', 'Search phrases. Quote each multi-word phrase.')
+  .option(
+    '-l, --limit <count>',
+    'Results per phrase (1–24)',
+    parseLimit,
+    defaultLimit,
+  )
+  .option(
+    '--page <number>',
+    'Catalog page (starts at 1)',
+    parsePage,
+    defaultPage,
+  )
+  .addOption(
+    new Option('--sort <order>', 'Result sort order')
+      .choices(Object.keys(sorts))
+      .default(defaultSort),
+  )
+  .action((phrases: string[], options: CatalogOptions) =>
+    runCatalog('search', phrases, options),
+  )
+
+program
+  .command('details')
+  .description(
+    'Show product details and the best available label with its source',
+  )
+  .argument('<id...>', 'Numeric iHerb product IDs')
+  .action((ids: string[]) => runCatalog('details', ids))
+
+program
+  .command('compare')
+  .description(
+    'Compare prices, servings, and ingredients for distinct products',
+  )
+  .argument('<id>', 'First numeric iHerb product ID')
+  .argument('<other-ids...>', 'Additional numeric iHerb product IDs')
+  .action((id: string, otherIds: string[]) =>
+    runCatalog('compare', [id, ...otherIds]),
+  )
+
+program
+  .command('ingredients')
+  .description('Show product ingredients or search the local NIH label index')
+  .argument(
+    '<query...>',
+    'Numeric iHerb product IDs, or one quoted ingredient name or UPC for a local NIH lookup',
+  )
+  .option(
+    '-l, --limit <count>',
+    'Local NIH results (1–24)',
+    parseLimit,
+    defaultLimit,
+  )
+  .action((queries: string[], options: CatalogOptions) =>
+    runCatalog('ingredients', queries, options),
+  )
+
+program
+  .command('label')
+  .description(
+    'Fetch and cache supplement labels from iHerb Australia product pages',
+  )
+  .argument('<id...>', 'Numeric iHerb product IDs')
+  .option('--dsld', 'Use US NIH labels. Australian formulations may differ.')
+  .action((ids: string[], options: CatalogOptions) =>
+    runCatalog('label', ids, options),
+  )
+
+program
+  .command('manufacturer')
+  .description('Retrieve Life Extension labels using verified product codes')
+  .argument('<id...>', 'Numeric iHerb product IDs')
+  .action((ids: string[]) => runCatalog('manufacturer', ids))
+
+program
+  .command('artg')
+  .description(
+    'Look up active ingredients and excipients in TGA public summaries',
+  )
+  .argument(
+    '<number...>',
+    'Numeric registration numbers after AUST L or AUST R',
+  )
+  .action((numbers: string[]) => runCatalog('artg', numbers))
+
+const database = program
+  .command('database')
+  .description('Manage the local NIH label index')
+
+database
+  .command('sync')
+  .description('Download or refresh the NIH label index')
+  .option(
+    '--file <path>',
+    'Import a local NIH ZIP or JSON file. Required with --offline.',
+  )
+  .action(async ({ file }: { file?: string }) => {
+    if (file === '') throw new Error('--file requires a path')
+    if (program.opts<GlobalOptions>().offline && !file)
+      throw new Error('Offline sync requires --file')
+    printDatabaseResult(await sync(file))
+  })
+
+database
+  .command('status')
+  .description('Show local NIH label index readiness, dates, and label counts')
+  .action(() => printDatabaseResult(status()))
+
+program
+  .command('status')
+  .description('Show the current iHerb request cooldown using local state')
+  .action(() => runCatalog('status', []))
+
+if (process.argv.length === 2) program.outputHelp()
+else
+  program.parseAsync().catch((error) => {
+    console.error(error.message, error.cause?.message ?? '')
+    process.exitCode = 1
+  })
