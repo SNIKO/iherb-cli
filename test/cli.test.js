@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -23,6 +29,30 @@ function fixture(t) {
       .map((s) => JSON.parse(s))
   return { dir, run, calls }
 }
+
+test('help documents command-specific arguments and options without writing state', async (t) => {
+  const { dir, run } = fixture(t)
+  const root = await run('--help')
+  assert.match(root.stdout, /\bsearch\b/)
+  assert.match(root.stdout, /\bdatabase\b/)
+
+  const search = await run('search', '--help')
+  assert.match(search.stdout, /<phrase\.\.\.>/)
+  assert.match(search.stdout, /--limit/)
+  assert.match(search.stdout, /--sort/)
+  assert.match(search.stdout, /"rating"/)
+  assert.match(search.stdout, /--offline/)
+  assert.doesNotMatch(search.stdout, /--file/)
+
+  const database = await run('database', '--help')
+  assert.match(database.stdout, /\bsync\b/)
+  assert.match(database.stdout, /\bstatus\b/)
+
+  const sync = await run('database', 'sync', '--help')
+  assert.match(sync.stdout, /--file <path>/)
+  assert.match(sync.stdout, /--json/)
+  assert.deepEqual(readdirSync(dir), [])
+})
 
 test('parallel searches share a request and populate details beyond display limit', async (t) => {
   const { run, calls } = fixture(t)

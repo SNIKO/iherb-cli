@@ -35,27 +35,21 @@ iherb ingredients "magnesium bisglycinate" --limit 5 --offline
 iherb ingredients 733739012890 --offline --json
 ```
 
-## Commands
+## Command help
 
-| Command                         | What it does                                                                                                   |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `search "vitamin c" "zinc"`     | Searches once per quoted phrase. Use `--limit 1–24` (default 8), `--page N`, or `--sort`.                      |
-| `details ID [ID ...]`           | Shows catalog metadata and the best available label with its source.                                           |
-| `compare ID ID [ID ...]`        | Lists prices, servings, and ingredients for two or more products.                                              |
-| `ingredients ID`                | Looks up available ingredients for a product, reusing saved product metadata.                                  |
-| `ingredients "ingredient name"` | Searches the local index for active ingredients, forms, nested ingredients, and excipients.                    |
-| `ingredients UPC`               | Looks up a 12–14 digit barcode in the local index.                                                             |
-| `label ID`                      | Requests and caches a label from the iHerb Australia product page.                                             |
-| `label ID --dsld`               | Tries a local NIH match, then the NIH API if online.                                                           |
-| `manufacturer ID`               | Retrieves a Life Extension label after verifying the product code.                                             |
-| `artg AUST_NUMBER`              | Retrieves active ingredients and excipients from a TGA public summary using the number after AUST L or AUST R. |
-| `database sync`                 | Downloads or refreshes the NIH label index.                                                                    |
-| `database status`               | Shows the import date, source date, and label counts.                                                          |
-| `status`                        | Shows the current iHerb cooldown using local state.                                                            |
+Run `iherb --help` to list commands. Append `--help` to a command or subcommand to see its arguments, options, and defaults.
 
-Search sort options are `relevance`, `rating`, `best-selling`, `price-asc`, `price-desc`, and `newest`. Changing `--limit` reuses the same cached page of up to 24 products.
+```sh
+iherb search --help
+iherb database --help
+iherb database sync --help
+```
+
+Put command-specific options after the command they belong to, such as `iherb search --limit 5 "vitamin c"`.
 
 Use `--json` for a JSON array on stdout. Diagnostics go to stderr. A failed batch exits nonzero and preserves the results it completed. A missing label is nonfatal for `details` and `compare`, while a product ingredient lookup with no match exits nonzero.
+
+AI agents can use the [iherb skill](skills/iherb/SKILL.md) for workflow guidance.
 
 ## Offline use and storage
 
