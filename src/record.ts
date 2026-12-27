@@ -55,7 +55,7 @@ export function describe(data: RecordData) {
         .join(' '),
     )
   return {
-    source: 'NIH DSLD — US label match, Australian formulation unverified',
+    source: 'NIH DSLD — US label match, local formulation unverified',
     sourceUrl: 'https://dsld.od.nih.gov/label/' + data.id,
     entryDate: data.entryDate,
     upc,
