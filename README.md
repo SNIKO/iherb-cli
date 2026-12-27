@@ -50,8 +50,6 @@ Use `--country` to select your delivery country explicitly. An unsupported code 
 
 Supported markets include `AU`, `BD`, `BR`, `CA`, `CH`, `CN`, `DE`, `EG`, `ES`, `FR`, `GB`, `ID`, `IN`, `IT`, `JP`, `KR`, `MX`, `NG`, `NL`, `NZ`, `PH`, `PK`, `SA`, `TH`, `UA`, and `US`. Results show the selected market’s catalog currency. Bangladesh, for example, uses USD.
 
-A Russian system region, a Russian locale with no region, or an explicit `--country RU` selects the Ukrainian storefront. These results are labeled `UA` and use Ukrainian hryvnia (`UAH`).
-
 Run a catalog search online first. Copy numeric product IDs from the results and use them for follow-up lookups:
 
 ```sh
