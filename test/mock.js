@@ -1,6 +1,13 @@
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+const systemLocale = process.env.IHERB_TEST_SYSTEM_LOCALE
+if (systemLocale) {
+  // Use the locale path even when the test runs on Windows.
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+  Intl.DateTimeFormat = Intl.DateTimeFormat.bind(Intl, systemLocale)
+}
+
 globalThis.fetch = async (url, init) => {
   appendFileSync(
     join(process.env.IHERB_CLI_DIR, 'calls'),
@@ -47,6 +54,15 @@ globalThis.fetch = async (url, init) => {
     <h3>Other Ingredients</h3><div>Oil &amp; <b>water</b></div>
     <h3>Warnings</h3><div>Keep cool.</div>
     <table id="supplement-facts-table"><tr><td>Vitamin C</td><td>100 mg</td></tr></table>`)
+  const { ctc } = JSON.parse(init.headers.Pref)
+  const country = url.endsWith('/market-mismatch') ? 'AU' : ctc
+  const market = {
+    AU: { host: 'au', symbol: 'AU$', price: '12.50' },
+    BD: { host: 'bd', symbol: '$', price: '10.50' },
+    NZ: { host: 'nz', symbol: 'NZ$', price: '15.00' },
+    UA: { host: 'ua', symbol: '₴', price: '320.00' },
+    US: { host: 'www', symbol: '$', price: '8.00' },
+  }[country]
   await new Promise((resolve) => setTimeout(resolve, 150))
   return Response.json({
     totalSize: 42,
@@ -54,8 +70,9 @@ globalThis.fetch = async (url, init) => {
       {
         productId: 123,
         displayName: 'Test A',
-        listPrice: 'AU$12.50',
-        isOutOfStock: true,
+        listPrice: market.symbol + market.price,
+        pricePerServing: market.symbol + '0.20/serving',
+        isOutOfStock: country === 'AU',
       },
       {
         productId: 456,
@@ -72,6 +89,10 @@ globalThis.fetch = async (url, init) => {
         packageQuantity: '90 count',
         productForm: 'Tablet',
       })),
-    ],
+    ].map((item) => ({
+      ...item,
+      currencySymbol: market.symbol,
+      url: `https://${market.host}.iherb.com/pr/example/${item.productId}`,
+    })),
   })
 }

@@ -1,12 +1,19 @@
 import { Cache } from './cache.ts'
 import { catalog } from './catalog.ts'
 import { brandKey as brand, norm, openLabels } from './database.ts'
+import { australia } from './market.ts'
 import { compatible, match } from './match.ts'
 import { describe, type Hit, type Listing, type RecordData } from './record.ts'
 
 const base = 'https://api.ods.od.nih.gov/dsld/v9/'
-export async function usLabel(cache: Cache, id: string, offline: boolean) {
-  const [p] = (await catalog(cache, id, 'relevance', 1, offline, true)).products
+export async function usLabel(
+  cache: Cache,
+  id: string,
+  offline: boolean,
+  market = australia,
+) {
+  const [p] = (await catalog(cache, id, 'relevance', 1, offline, true, market))
+    .products
   if (!p) throw new Error('Product not found: ' + id)
   const db = openLabels()
   try {

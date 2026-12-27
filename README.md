@@ -1,17 +1,14 @@
 # iHerb CLI
 
-Search iHerb Australia, compare products in AUD, and look up supplement ingredients and barcodes offline. The `iherb` command is unofficial and read-only. It runs in your terminal or from an AI agent without an iHerb account or an MCP server.
+An unofficial, read-only CLI for iHerb. Search by delivery country, compare prices and stock, or look up a supplement by ingredient or barcode. Use `--json` to pass results to a script or an AI agent.
 
 ## Why use it?
 
-- **Keep researching when iHerb rate-limits you.** Once synced, the local NIH supplement label database answers ingredient and barcode searches without contacting iHerb, even for products you’ve never looked up there. These lookups can’t trigger an iHerb HTTP 429.
-- **Get more from each catalog request.** Search results include Australian prices, stock, ratings, and price per serving where available. Each search caches the entire fetched page and its product records, so you can revisit results and compare cached products with `--offline`.
-- **Know where a label came from.** Product lookups can match local NIH records and report the source and match confidence. When you need another source, request the Australian iHerb product label, a Life Extension manufacturer label, or a TGA public summary for an AUST L or AUST R number.
-- **Use the same CLI from your terminal and your agent.** Read results in the terminal or request a JSON array with `--json`. Use `--help` to discover the installed commands and options.
+Compared with other iHerb MCP servers and CLIs that fetch from iHerb on every lookup, this one makes fewer requests and is less likely to hit `429 Too Many Requests`. It saves the whole results page and its product details, so you can open or compare those products from the cache. Once you sync the NIH label database, ingredient and barcode lookups run locally, even for supplements you’ve never looked up on iHerb.
+
+When `iherb` needs to go online, it spaces requests to iHerb at least five seconds apart, even across CLI processes that share the same cache. If iHerb still returns a `429`, the CLI saves a cooldown, honors `Retry-After` when provided, and pauses further requests. You can keep using saved catalog results with `--offline` and look up labels in the local database while you wait.
 
 ## Install the CLI
-
-With Node.js 24 or later, install the `iherb-cli` package:
 
 ```sh
 npm install --global iherb-cli
@@ -45,18 +42,27 @@ Run `iherb database sync` again when you want to check for an updated archive. I
 iherb database sync --file archive.zip --offline
 ```
 
-NIH labels describe US formulations. Check the Australian packaging or an Australian label when the exact formulation matters.
+NIH labels describe US formulations. Check the packaging for your delivery country when the exact formulation matters.
 
-## Search and compare iHerb Australia
+## Search and compare by delivery country
+
+Use `--country` to select your delivery country explicitly. An unsupported code produces an error with the supported codes. When you omit `--country`, the CLI checks the Windows home region or the system locale’s region and silently uses the United States (`US`) if it cannot determine a supported region. Run `iherb search --help` for the supported country codes.
+
+Supported markets include `AU`, `BD`, `BR`, `CA`, `CH`, `CN`, `DE`, `EG`, `ES`, `FR`, `GB`, `ID`, `IN`, `IT`, `JP`, `KR`, `MX`, `NG`, `NL`, `NZ`, `PH`, `PK`, `SA`, `TH`, `UA`, and `US`. Results show the selected market’s catalog currency. Bangladesh, for example, uses USD.
+
+A Russian system region, a Russian locale with no region, or an explicit `--country RU` selects the Ukrainian storefront. These results are labeled `UA` and use Ukrainian hryvnia (`UAH`).
 
 Run a catalog search online first. Copy numeric product IDs from the results and use them for follow-up lookups:
 
 ```sh
 iherb search "magnesium glycinate" --limit 5
-iherb compare PRODUCT_ID_A PRODUCT_ID_B --offline
+iherb search "magnesium glycinate" --country NZ --limit 5
+iherb compare PRODUCT_ID_A PRODUCT_ID_B --country NZ --offline
 ```
 
-`--offline` disables network requests and can use expired cache entries. Catalog prices and stock reflect when they were fetched. A new catalog query or an uncached product ID needs an online lookup. If iHerb returns HTTP 429, run `iherb status` to see the cooldown and keep using local data until it expires.
+`--offline` disables network requests and can use expired cache entries from the selected country. Existing Australian entries are available with `--country AU`. Catalog prices and stock reflect when they were fetched. A new catalog query or an uncached product ID needs an online lookup. If iHerb returns HTTP 429, run `iherb status` to see the cooldown and keep using local data until it expires.
+
+The `label` command fetches Australian iHerb product pages by default. Use the label source in product results to distinguish Australian product pages from US NIH records.
 
 ## License
 

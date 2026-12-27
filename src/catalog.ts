@@ -1,5 +1,6 @@
 import { type DefaultTreeAdapterMap, parse } from 'parse5'
 import type { Cache } from './cache.ts'
+import { australia, type Market } from './market.ts'
 
 export const sorts = {
   relevance: 0,
@@ -15,14 +16,47 @@ const clean = (v: unknown) =>
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Remove control characters from catalog text.
     .replace(/[\x00-\x1f\x7f-\x9f\s]+/g, ' ')
     .trim()
-const productUrl = (id: string) => 'https://au.iherb.com/pr/p/' + id
+const australianProductUrl = (id: string) => `${australia.origin}/pr/p/${id}`
+
+export const australianLabelSource = (id: string) => ({
+  source: 'iHerb AU',
+  sourceUrl: australianProductUrl(id),
+})
+
+function marketKey(market: Market, key: string) {
+  // Entries written before market selection all belong to Australia.
+  return market.country === australia.country ? key : `${market.country}:${key}`
+}
+
+function productKey(market: Market, id: string) {
+  return marketKey(market, `product:${id}`)
+}
+
+export function peekProduct(cache: Cache, id: string, market: Market) {
+  return cache.peek<{ products: Product[]; total: number }>(
+    productKey(market, id),
+    0,
+    true,
+  )
+}
 
 export type Product = ReturnType<typeof product>
-function product(item: Record<string, unknown>) {
+function product(item: Record<string, unknown>, market: Market) {
   const id = clean(item.productId)
   const title = clean(item.displayName || item.name)
   if (!/^\d+$/.test(id) || !title)
     throw new Error('Unexpected iHerb product data')
+  let url = australianProductUrl(id)
+  if (market.country !== australia.country) {
+    const storefrontUrl = item.url
+    if (
+      typeof storefrontUrl !== 'string' ||
+      !storefrontUrl.startsWith(`${market.origin}/pr/`) ||
+      (item.currencySymbol && item.currencySymbol !== market.currencySymbol)
+    )
+      throw new Error(`Unexpected iHerb catalog market for ${market.country}`)
+    url = storefrontUrl
+  }
   const price = clean(
     item.discountPriceValue || item.discountPrice || item.listPrice,
   )
@@ -36,7 +70,7 @@ function product(item: Record<string, unknown>) {
     title,
     brand: clean(item.brandName),
     price,
-    currency: 'AUD',
+    currency: market.currency,
     listPrice: clean(item.listPrice),
     pricePerServing: clean(item.pricePerServing),
     rating: Number(item.rating) || null,
@@ -52,7 +86,7 @@ function product(item: Record<string, unknown>) {
     quantity: clean(item.packageQuantity),
     form: clean(item.productForm),
     promotion: clean(item.discountMessage),
-    url: productUrl(id),
+    url,
   }
 }
 
@@ -63,10 +97,11 @@ export function catalog(
   page: number,
   offline: boolean,
   byId = false,
+  market = australia,
 ) {
   const key = byId
-    ? 'product:' + query
-    : JSON.stringify([query.toLowerCase(), sort, page])
+    ? productKey(market, query)
+    : marketKey(market, JSON.stringify([query.toLowerCase(), sort, page]))
   return cache.read(
     key,
     60,
@@ -81,7 +116,11 @@ export function catalog(
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
-            Pref: JSON.stringify({ lac: 'en-AU', ctc: 'AU', crc: 'AUD' }),
+            Pref: JSON.stringify({
+              lac: market.language,
+              ctc: market.country,
+              crc: market.currency,
+            }),
           },
           body: JSON.stringify({
             sort: sorts[sort],
@@ -96,7 +135,7 @@ export function catalog(
         throw new Error('Unexpected iHerb search response')
       const products = new Map<string, ReturnType<typeof product>>()
       for (const item of data.products) {
-        const p = product(item)
+        const p = product(item, market)
         if (!products.has(p.id)) products.set(p.id, p)
       }
       if (byId) {
@@ -104,7 +143,7 @@ export function catalog(
         return { total: match ? 1 : 0, products: match ? [match] : [] }
       }
       for (const p of products.values())
-        cache.put('product:' + p.id, { total: 1, products: [p] })
+        cache.put(productKey(market, p.id), { total: 1, products: [p] })
       return {
         total: Number(data.totalSize ?? products.size),
         products: [...products.values()],
@@ -190,7 +229,7 @@ export function label(cache: Cache, id: string, offline: boolean) {
     7 * 1440,
     offline,
     async (reserveSlot) => {
-      const url = new URL(productUrl(id))
+      const url = new URL(australianProductUrl(id))
       const get = (target: URL) =>
         fetch(target.href, {
           redirect: 'manual',

@@ -1,9 +1,23 @@
 #!/usr/bin/env node
 import { Command, InvalidArgumentError, Option } from 'commander'
 import { Cache } from './cache.ts'
-import { catalog, label, type Product, type Sort, sorts } from './catalog.ts'
+import {
+  australianLabelSource,
+  catalog,
+  label,
+  peekProduct,
+  type Sort,
+  sorts,
+} from './catalog.ts'
 import { openLabels, status, sync } from './database.ts'
 import { usLabel } from './dsld.ts'
+import {
+  australia,
+  findMarket,
+  type Market,
+  resolveMarket,
+  supportedCountries,
+} from './market.ts'
 import { lookup, match } from './match.ts'
 import { artg, manufacturer } from './sources.ts'
 
@@ -25,6 +39,7 @@ interface CatalogOptions {
 }
 
 interface GlobalOptions {
+  country?: Market
   json?: boolean
   offline?: boolean
 }
@@ -43,7 +58,11 @@ async function runCatalog(
     dsld,
   }: CatalogOptions = {},
 ) {
-  const { json, offline = false } = program.opts<GlobalOptions>()
+  const {
+    country: selectedMarket,
+    json,
+    offline = false,
+  } = program.opts<GlobalOptions>()
   const terms = [...new Set(args.map((arg) => arg.trim().replace(/\s+/g, ' ')))]
   if (command === 'compare' && terms.length < 2)
     throw new Error('Compare requires two distinct product IDs')
@@ -79,6 +98,14 @@ async function runCatalog(
     )
       throw new Error('Expected a search phrase or numeric product ID')
   }
+  const market =
+    selectedMarket ??
+    (command === 'artg' ||
+    command === 'status' ||
+    (command === 'label' && !dsld)
+      ? australia
+      : resolveMarket())
+  const { country, currency } = market
   const cache = new Cache()
   const db = openLabels()
   const output: unknown[] = []
@@ -110,19 +137,17 @@ async function runCatalog(
           )
         continue
       }
-      const saved =
-        command === 'search'
-          ? null
-          : cache.peek<{ products: Product[]; total: number }>(
-              'product:' + term,
-              0,
-              true,
-            )
       if (command === 'label') {
-        const local =
-          dsld && saved?.products[0] ? match(db, saved.products[0]) : null
+        const p = dsld ? peekProduct(cache, term, market)?.products[0] : null
+        const local = p ? match(db, p) : null
         const { facts, ...sections } =
-          local ?? (await (dsld ? usLabel : label)(cache, term, offline))
+          local ??
+          (dsld
+            ? await usLabel(cache, term, offline, market)
+            : {
+                ...(await label(cache, term, offline)),
+                ...australianLabelSource(term),
+              })
         output.push({ id: term, ...sections, facts })
         if (!json) {
           console.log('#' + term)
@@ -135,12 +160,13 @@ async function runCatalog(
       const detail = command !== 'search'
       const result =
         (command === 'ingredients' || command === 'manufacturer'
-          ? saved
-          : null) ?? (await catalog(cache, term, sort, page, offline, detail))
+          ? peekProduct(cache, term, market)
+          : null) ??
+        (await catalog(cache, term, sort, page, offline, detail, market))
       if (detail && !result.products.length) {
         console.error('Product not found', term)
         process.exitCode = 1
-        output.push({ id: term, error: 'not_found' })
+        output.push({ id: term, country, currency, error: 'not_found' })
         continue
       }
       const products = result.products.slice(0, limit)
@@ -154,8 +180,7 @@ async function runCatalog(
         let info: Record<string, unknown> | null = cachedLabel
           ? {
               ...cachedLabel,
-              source: 'iHerb AU',
-              sourceUrl: p.url,
+              ...australianLabelSource(p.id),
               confidence: 'exact product ID',
             }
           : match(db, p)
@@ -171,7 +196,7 @@ async function runCatalog(
         output.push(
           command === 'ingredients' || command === 'manufacturer'
             ? { id: p.id, title: p.title, label: info }
-            : { ...p, label: info },
+            : { ...p, country, label: info },
         )
         if (!info && command === 'ingredients') process.exitCode = 1
         if (!json) {
@@ -179,7 +204,8 @@ async function runCatalog(
           if (command !== 'ingredients')
             console.log(
               [
-                p.price && 'AUD ' + p.price,
+                country + ' (' + currency + ')',
+                p.price,
                 p.pricePerServing,
                 p.rating && '★ ' + p.rating,
                 p.inStock === false && 'Unavailable',
@@ -229,17 +255,21 @@ async function runCatalog(
       output.push({
         query: term,
         page,
+        country,
+        currency,
         total: result.total,
         products: listings,
       })
       if (json) continue
-      console.log(`\n${term} · ${result.total} results · page ${page}`)
+      console.log(
+        `\n${term} · ${country} (${currency}) · ${result.total} results · page ${page}`,
+      )
       for (const p of listings) {
         console.log(`${p.id}  ${p.title}`)
         console.log(
           '  ',
           [
-            p.price && 'AUD ' + p.price,
+            p.price,
             p.pricePerServing,
             p.rating && `★ ${p.rating} (${p.reviews ?? '?'})`,
             p.inStock === false && 'Unavailable',
@@ -272,6 +302,15 @@ function parsePage(value: string) {
   return page
 }
 
+function parseCountry(code: string) {
+  const market = findMarket(code)
+  if (!market)
+    throw new InvalidArgumentError(
+      `Unsupported country. Supported country codes: ${supportedCountries}. RU selects UA.`,
+    )
+  return market
+}
+
 function printDatabaseResult(result: Record<string, unknown>) {
   console.log(
     program.opts<GlobalOptions>().json
@@ -284,7 +323,14 @@ function printDatabaseResult(result: Record<string, unknown>) {
 
 const program = new Command()
   .name('iherb')
-  .description('Search iHerb Australia (AUD) and look up supplement labels.')
+  .description(
+    'Search iHerb by delivery country and look up supplement labels.',
+  )
+  .option(
+    '--country <code>',
+    `Catalog delivery country (${supportedCountries}). Uses your system region when omitted and falls back to US for missing or unsupported regions. RU selects UA.`,
+    parseCountry,
+  )
   .option('--json', 'Write a JSON array to stdout')
   .option('--offline', 'Use local data and allow expired cache entries')
   .configureHelp({ showGlobalOptions: true })
@@ -292,7 +338,7 @@ const program = new Command()
 
 program
   .command('search')
-  .description('Search the Australian catalog once per phrase')
+  .description('Search the selected catalog once per phrase')
   .argument('<phrase...>', 'Search phrases. Quote each multi-word phrase.')
   .option(
     '-l, --limit <count>',
@@ -357,7 +403,7 @@ program
     'Fetch and cache supplement labels from iHerb Australia product pages',
   )
   .argument('<id...>', 'Numeric iHerb product IDs')
-  .option('--dsld', 'Use US NIH labels. Australian formulations may differ.')
+  .option('--dsld', 'Use US NIH labels. Local formulations may differ.')
   .action((ids: string[], options: CatalogOptions) =>
     runCatalog('label', ids, options),
   )
